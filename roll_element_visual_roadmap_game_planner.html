@@ -1,0 +1,1529 @@
+<!DOCTYPE html>
+<html lang="th" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ROLL & ELEMENT — แผนพัฒนาเกม Roblox (Turn-Based Action RNG)</title>
+  
+  <!-- Google Fonts: Prompt for clean Thai & JetBrains Mono for stats/numbers -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700;800&family=Prompt:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+  
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  
+  <!-- Lucide Icons -->
+  <script src="https://unpkg.com/lucide@latest"></script>
+
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Prompt', 'sans-serif'],
+            mono: ['JetBrains Mono', 'monospace'],
+          },
+          colors: {
+            gameBg: '#12121c',
+            gameCard: '#1c1c2e',
+            gameCardHover: '#23233a',
+            gameBorder: '#2a2a42',
+            gameViolet: '#8b5cf6',
+            gameGold: '#f59e0b',
+            gameCyan: '#06b6d4',
+            gameEmerald: '#10b981',
+          },
+          boxShadow: {
+            'glow-violet': '0 0 20px rgba(139, 92, 246, 0.25)',
+            'glow-gold': '0 0 20px rgba(245, 158, 11, 0.25)',
+            'glow-cyan': '0 0 20px rgba(6, 182, 212, 0.25)',
+          }
+        }
+      }
+    }
+  </script>
+
+  <style>
+    body {
+      background-color: #12121c;
+      color: #f1f5f9;
+      background-image: 
+        radial-gradient(circle at 15% 15%, rgba(139, 92, 246, 0.08) 0%, transparent 40%),
+        radial-gradient(circle at 85% 80%, rgba(6, 182, 212, 0.06) 0%, transparent 40%);
+      min-height: 100vh;
+    }
+
+    /* Custom Scrollbar */
+    ::-webkit-scrollbar {
+      width: 8px;
+      height: 8px;
+    }
+    ::-webkit-scrollbar-track {
+      background: #12121c;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: #2a2a42;
+      border-radius: 4px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: #8b5cf6;
+    }
+
+    /* Game-style double inner border effect */
+    .game-panel {
+      background: #1c1c2e;
+      border: 1.5px solid #2a2a42;
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06), 0 8px 24px rgba(0, 0, 0, 0.35);
+    }
+
+    .game-panel-active {
+      border-color: #8b5cf6;
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.1), 0 0 20px rgba(139, 92, 246, 0.2);
+    }
+
+    .custom-checkbox:checked {
+      background-color: #10b981;
+      border-color: #10b981;
+    }
+
+    @keyframes pulseSlow {
+      0%, 100% { opacity: 1; }
+      50% { opacity: 0.65; }
+    }
+    .animate-pulse-slow {
+      animation: pulseSlow 2.5s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+    }
+  </style>
+</head>
+<body class="antialiased selection:bg-gameViolet selection:text-white pb-16">
+
+  <!-- Toast Notification Container -->
+  <div id="toast-container" class="fixed bottom-5 right-5 z-50 flex flex-col gap-2 pointer-events-none"></div>
+
+  <!-- Confirmation Modal (Custom replacement for confirm()) -->
+  <div id="reset-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/75 backdrop-blur-sm p-4">
+    <div class="game-panel rounded-2xl max-w-md w-full p-6 border-2 border-red-500/40 shadow-2xl transform transition-all">
+      <div class="flex items-center gap-3 text-red-400 mb-3">
+        <div class="p-2.5 rounded-xl bg-red-500/10 border border-red-500/30">
+          <i data-lucide="alert-triangle" class="w-6 h-6"></i>
+        </div>
+        <h3 class="text-lg font-bold text-white">ยืนยันการรีเซ็ตความคืบหน้า?</h3>
+      </div>
+      <p class="text-slate-300 text-sm leading-relaxed mb-6">
+        การดำเนินการนี้จะล้างสถานะการติ๊กถูกทั้งหมด และคืนค่ารายการงานกลับสู่ค่าเริ่มต้นของโปรเจกต์
+      </p>
+      <div class="flex justify-end gap-3">
+        <button onclick="closeResetModal()" class="px-4 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-sm font-medium transition">
+          ยกเลิก
+        </button>
+        <button onclick="confirmResetProgress()" class="px-4 py-2.5 rounded-xl bg-red-600 hover:bg-red-500 text-white text-sm font-semibold shadow-lg shadow-red-600/25 transition">
+          รีเซ็ตทั้งหมด
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Top Header & Live Progress Dashboard -->
+  <header class="sticky top-0 z-40 bg-[#12121c]/90 backdrop-blur-md border-b border-gameBorder">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4">
+      <div class="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
+        
+        <!-- Title & Badge -->
+        <div class="flex items-start sm:items-center gap-3.5">
+          <div class="w-12 h-12 rounded-2xl bg-gradient-to-br from-violet-600 to-indigo-700 border-2 border-violet-400/50 flex items-center justify-center shadow-glow-violet shrink-0">
+            <i data-lucide="sparkles" class="w-6 h-6 text-white"></i>
+          </div>
+          <div>
+            <div class="flex flex-wrap items-center gap-2">
+              <h1 class="text-lg sm:text-xl font-bold tracking-tight text-white">
+                ROLL & ELEMENT
+              </h1>
+              <span class="px-2.5 py-0.5 text-xs font-semibold rounded-full bg-violet-500/20 text-violet-300 border border-violet-500/30">
+                Turn-Based Action RNG
+              </span>
+              <span class="px-2.5 py-0.5 text-xs font-medium rounded-full bg-cyan-500/15 text-cyan-300 border border-cyan-500/30">
+                Anime Pixel Style
+              </span>
+            </div>
+            <p class="text-xs sm:text-sm text-slate-400 mt-0.5">
+              แผนพัฒนาเกม Roblox • ระบบสุ่มธาตุพื้นฐาน → หลอมรวมตามศาสตร์ → ประลองกระบวนท่าเทิร์นเบส
+            </p>
+          </div>
+        </div>
+
+        <!-- Live Progress Metrics & Reset -->
+        <div class="flex flex-wrap items-center gap-3 sm:gap-4 bg-gameCard/90 px-4 py-2.5 rounded-2xl border border-gameBorder">
+          <div class="flex-1 sm:flex-initial min-w-[160px]">
+            <div class="flex items-center justify-between text-xs mb-1.5">
+              <span class="text-slate-400 font-medium">ความคืบหน้ารวม</span>
+              <span id="overall-percent" class="font-mono font-bold text-gameEmerald">0%</span>
+            </div>
+            <div class="w-full h-2.5 bg-slate-900 rounded-full overflow-hidden border border-slate-700/70">
+              <div id="overall-progress-bar" class="h-full bg-gradient-to-r from-violet-500 via-cyan-400 to-emerald-400 transition-all duration-500 rounded-full" style="width: 0%"></div>
+            </div>
+          </div>
+
+          <div class="h-8 w-[1px] bg-gameBorder hidden sm:block"></div>
+
+          <div class="flex items-center gap-3 text-xs">
+            <div>
+              <div class="text-slate-400">งานที่เสร็จแล้ว</div>
+              <div class="font-mono font-bold text-white text-sm">
+                <span id="completed-count" class="text-gameEmerald">0</span> / <span id="total-count">0</span>
+              </div>
+            </div>
+            <div class="h-8 w-[1px] bg-gameBorder"></div>
+            <div>
+              <div class="text-slate-400">เฟสปัจจุบัน</div>
+              <div id="active-phase-badge" class="font-semibold text-gameGold text-xs sm:text-sm">
+                Phase 1
+              </div>
+            </div>
+          </div>
+
+          <button onclick="openResetModal()" title="รีเซ็ตความคืบหน้า" class="ml-auto sm:ml-1 p-2 rounded-xl bg-slate-800/80 hover:bg-red-500/20 text-slate-400 hover:text-red-400 border border-slate-700 hover:border-red-500/40 transition flex items-center gap-1.5 text-xs font-medium">
+            <i data-lucide="rotate-ccw" class="w-3.5 h-3.5"></i>
+            <span class="hidden md:inline">รีเซ็ต</span>
+          </button>
+        </div>
+
+      </div>
+
+      <!-- Navigation Tabs -->
+      <nav class="flex gap-2 mt-4 overflow-x-auto pb-1 no-scrollbar">
+        <button onclick="switchTab('roadmap')" id="tab-btn-roadmap" class="tab-btn flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-semibold transition whitespace-nowrap bg-violet-600 text-white shadow-glow-violet border border-violet-400/50">
+          <i data-lucide="kanban" class="w-4 h-4"></i>
+          1. แผนงานพัฒนา (Roadmap)
+        </button>
+        <button onclick="switchTab('craft-lab')" id="tab-btn-craft-lab" class="tab-btn flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-medium transition whitespace-nowrap bg-gameCard hover:bg-gameCardHover text-slate-300 border border-gameBorder">
+          <i data-lucide="flask-conical" class="w-4 h-4 text-cyan-400"></i>
+          2. ผังลูปเกม & ทดลองคราฟต์
+        </button>
+        <button onclick="switchTab('philosophies')" id="tab-btn-philosophies" class="tab-btn flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-medium transition whitespace-nowrap bg-gameCard hover:bg-gameCardHover text-slate-300 border border-gameBorder">
+          <i data-lucide="swords" class="w-4 h-4 text-amber-400"></i>
+          3. ตารางเปรียบเทียบศาสตร์ & เด็ค 3 ช่อง
+        </button>
+      </nav>
+    </div>
+  </header>
+
+  <!-- Main Content Container -->
+  <main class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-6">
+
+    <!-- ===================================================================== -->
+    <!-- TAB 1: INTERACTIVE ROADMAP & TASK BOARD                               -->
+    <!-- ===================================================================== -->
+    <section id="tab-roadmap" class="space-y-6">
+      
+      <!-- Filter & Summary Controls -->
+      <div class="game-panel rounded-2xl p-4 flex flex-col md:flex-row md:items-center justify-between gap-4">
+        <div class="flex flex-wrap items-center gap-2">
+          <span class="text-xs font-semibold uppercase tracking-wider text-slate-400 mr-1 flex items-center gap-1.5">
+            <i data-lucide="filter" class="w-3.5 h-3.5 text-violet-400"></i> หมวดหมู่งาน:
+          </span>
+          <button onclick="setFilter('ALL')" data-filter="ALL" class="filter-chip px-3 py-1.5 rounded-xl text-xs font-semibold bg-violet-600 text-white border border-violet-400/50 transition">
+            ทั้งหมด (All)
+          </button>
+          <button onclick="setFilter('UI & Art')" data-filter="UI & Art" class="filter-chip px-3 py-1.5 rounded-xl text-xs font-medium bg-slate-800/90 hover:bg-slate-700 text-slate-300 border border-slate-700 transition">
+            🎨 UI & Art
+          </button>
+          <button onclick="setFilter('ระบบสุ่ม & คราฟต์')" data-filter="ระบบสุ่ม & คราฟต์" class="filter-chip px-3 py-1.5 rounded-xl text-xs font-medium bg-slate-800/90 hover:bg-slate-700 text-slate-300 border border-slate-700 transition">
+            🎲 ระบบสุ่ม & คราฟต์
+          </button>
+          <button onclick="setFilter('ระบบต่อสู้')" data-filter="ระบบต่อสู้" class="filter-chip px-3 py-1.5 rounded-xl text-xs font-medium bg-slate-800/90 hover:bg-slate-700 text-slate-300 border border-slate-700 transition">
+            ⚔️ ระบบต่อสู้ Turn-Based
+          </button>
+          <button onclick="setFilter('สมดุล & โปรเกรสชัน')" data-filter="สมดุล & โปรเกรสชัน" class="filter-chip px-3 py-1.5 rounded-xl text-xs font-medium bg-slate-800/90 hover:bg-slate-700 text-slate-300 border border-slate-700 transition">
+            📈 สมดุล & โปรเกรสชัน
+          </button>
+        </div>
+
+        <div class="flex items-center gap-2 text-xs text-slate-400">
+          <i data-lucide="info" class="w-4 h-4 text-cyan-400 shrink-0"></i>
+          <span>คลิกที่การ์ดงานเพื่อดูรายละเอียดเชิงเทคนิค หรือติ๊กถูกเพื่อบันทึกความคืบหน้าอัตโนมัติ</span>
+        </div>
+      </div>
+
+      <!-- Phases Grid -->
+      <div id="phases-container" class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        <!-- Rendered dynamically by JS -->
+      </div>
+
+    </section>
+
+    <!-- ===================================================================== -->
+    <!-- TAB 2: VISUAL GAME LOOP & INTERACTIVE 2-SLOT CRAFT SIMULATOR          -->
+    <!-- ===================================================================== -->
+    <section id="tab-craft-lab" class="hidden space-y-8">
+      
+      <!-- Core Gameplay Loop Flowchart -->
+      <div class="game-panel rounded-2xl p-6">
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-6">
+          <div>
+            <h2 class="text-lg font-bold text-white flex items-center gap-2">
+              <i data-lucide="workflow" class="w-5 h-5 text-cyan-400"></i>
+              ผังวงจรการเล่นหลัก (Core Gameplay Loop)
+            </h2>
+            <p class="text-xs sm:text-sm text-slate-400 mt-0.5">
+              เชื่อมโยงระบบสุ่มกาชา เข้ากับการหลอมรวมศาสตร์ และการต่อสู้ Turn-Based สไตล์ Anime Pixel Legend
+            </p>
+          </div>
+          <span class="text-xs font-mono px-3 py-1 rounded-lg bg-cyan-500/10 text-cyan-300 border border-cyan-500/30 self-start">
+            2-TIER ELEMENT SYSTEM
+          </span>
+        </div>
+
+        <!-- 5-Step Flow Cards -->
+        <div class="grid grid-cols-1 md:grid-cols-5 gap-3 items-stretch">
+          <!-- Step 1 -->
+          <div class="relative bg-[#151524] border border-violet-500/40 rounded-xl p-4 flex flex-col justify-between">
+            <div>
+              <div class="flex items-center justify-between mb-2">
+                <span class="font-mono text-xs font-bold px-2 py-0.5 rounded bg-violet-500/20 text-violet-300">STEP 01</span>
+                <i data-lucide="dices" class="w-5 h-5 text-violet-400"></i>
+              </div>
+              <h3 class="font-bold text-white text-sm mb-1">Roll 6 ธาตุพื้นฐาน</h3>
+              <p class="text-xs text-slate-400 leading-relaxed">
+                สุ่มหาเศษพลังงานสากล (<span class="text-slate-200">ดิน, น้ำ, ลม, ไฟ, แสง, มืด</span>) ในรูปแบบ Shard / Essence / Rune พร้อมลุ้นติดสถานะ Mutation
+              </p>
+            </div>
+            <div class="mt-3 pt-2 border-t border-slate-800 text-[11px] font-mono text-violet-300">
+              Common 60% → Mythic 0.1%
+            </div>
+          </div>
+
+          <!-- Step 2 -->
+          <div class="relative bg-[#151524] border border-amber-500/40 rounded-xl p-4 flex flex-col justify-between">
+            <div>
+              <div class="flex items-center justify-between mb-2">
+                <span class="font-mono text-xs font-bold px-2 py-0.5 rounded bg-amber-500/20 text-amber-300">STEP 02</span>
+                <i data-lucide="hammer" class="w-5 h-5 text-amber-400"></i>
+              </div>
+              <h3 class="font-bold text-white text-sm mb-1">Craft ผสม 2 ธาตุเข้าศาสตร์</h3>
+              <p class="text-xs text-slate-400 leading-relaxed">
+                นำธาตุพื้นฐาน 2 ชนิดมาหลอมรวมในเครื่อง Craft เพื่อปลดล็อก <span class="text-amber-300">ธาตุประจำศาสตร์ (Tao, Onmyodo, Arcane)</span> ที่ไม่มีในตู้สุ่ม
+              </p>
+            </div>
+            <div class="mt-3 pt-2 border-t border-slate-800 text-[11px] font-mono text-amber-300">
+              ปลดล็อกบัฟสมุด Index
+            </div>
+          </div>
+
+          <!-- Step 3 -->
+          <div class="relative bg-[#151524] border border-cyan-500/40 rounded-xl p-4 flex flex-col justify-between">
+            <div>
+              <div class="flex items-center justify-between mb-2">
+                <span class="font-mono text-xs font-bold px-2 py-0.5 rounded bg-cyan-500/20 text-cyan-300">STEP 03</span>
+                <i data-lucide="book-open-check" class="w-5 h-5 text-cyan-400"></i>
+              </div>
+              <h3 class="font-bold text-white text-sm mb-1">ฝึก Mastery ปลดท่า</h3>
+              <p class="text-xs text-slate-400 leading-relaxed">
+                แต่ละศาสตร์ตีความธาตุต่างกัน ทำให้เรียน <span class="text-cyan-300">กระบวนท่า (Moveset)</span> ต่างกัน เก็บ Mastery เพื่อปลดสกิล X, C และ Passive
+              </p>
+            </div>
+            <div class="mt-3 pt-2 border-t border-slate-800 text-[11px] font-mono text-cyan-300">
+              Stance & Signature Skills
+            </div>
+          </div>
+
+          <!-- Step 4 -->
+          <div class="relative bg-[#151524] border border-rose-500/40 rounded-xl p-4 flex flex-col justify-between">
+            <div>
+              <div class="flex items-center justify-between mb-2">
+                <span class="font-mono text-xs font-bold px-2 py-0.5 rounded bg-rose-500/20 text-rose-300">STEP 04</span>
+                <i data-lucide="swords" class="w-5 h-5 text-rose-400"></i>
+              </div>
+              <h3 class="font-bold text-white text-sm mb-1">จัดเด็ค 3 ช่องสู้ Turn-Based</h3>
+              <p class="text-xs text-slate-400 leading-relaxed">
+                พก 3 กระบวนท่าลงสนาม Side-View สลับวิชาแก้ทาง ตีเกราะแตกเพื่อใช้ <span class="text-rose-300">Chain Follow-up</span> และคัตซีนไม้ตายพิกเซล
+              </p>
+            </div>
+            <div class="mt-3 pt-2 border-t border-slate-800 text-[11px] font-mono text-rose-300">
+              Shared AP & Break Gauge
+            </div>
+          </div>
+
+          <!-- Step 5 -->
+          <div class="relative bg-[#151524] border border-emerald-500/40 rounded-xl p-4 flex flex-col justify-between">
+            <div>
+              <div class="flex items-center justify-between mb-2">
+                <span class="font-mono text-xs font-bold px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300">STEP 05</span>
+                <i data-lucide="star" class="w-5 h-5 text-emerald-400"></i>
+              </div>
+              <h3 class="font-bold text-white text-sm mb-1">รับ Coins & Star Awakening</h3>
+              <p class="text-xs text-slate-400 leading-relaxed">
+                นำ Coins และเศษธาตุซ้ำมาอัปดาว <span class="text-emerald-300">1★ → 5★</span> เพิ่มค่า Power / Defense / Mastery และซื้อ Luck Boost สุ่มต่อ
+              </p>
+            </div>
+            <div class="mt-3 pt-2 border-t border-slate-800 text-[11px] font-mono text-emerald-300">
+              Infinite Progression Loop
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Interactive 2-Slot Craft Simulator -->
+      <div class="game-panel rounded-2xl p-6 border-2 border-violet-500/40 shadow-glow-violet">
+        <div class="flex flex-col md:flex-row md:items-center justify-between gap-3 mb-6">
+          <div>
+            <span class="px-2.5 py-0.5 text-xs font-bold rounded bg-violet-500/20 text-violet-300 border border-violet-500/30">
+              INTERACTIVE PROTOTYPE
+            </span>
+            <h2 class="text-xl font-bold text-white mt-1.5 flex items-center gap-2">
+              <i data-lucide="anvil" class="w-5 h-5 text-amber-400"></i>
+              เครื่องจำลองการหลอมรวม 2 ช่อง (2-Slot Craft Lab)
+            </h2>
+            <p class="text-xs sm:text-sm text-slate-400">
+              ทดลองเลือก <strong class="text-slate-200">ธาตุพื้นฐานช่องที่ 1</strong> และ <strong class="text-slate-200">ธาตุพื้นฐานช่องที่ 2</strong> เพื่อดูผลลัพธ์การตีความตามแต่ละศาสตร์
+            </p>
+          </div>
+          
+          <!-- Quick Recipe Presets -->
+          <div class="flex flex-wrap gap-1.5">
+            <button onclick="quickCraft('Light', 'Fire')" class="px-2.5 py-1.5 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 border border-amber-500/30 text-xs font-medium transition">
+              ลองสูตร Yang (เต๋า)
+            </button>
+            <button onclick="quickCraft('Dark', 'Wind')" class="px-2.5 py-1.5 rounded-lg bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 border border-rose-500/30 text-xs font-medium transition">
+              ลองสูตร Yokai (องเมียวโด)
+            </button>
+            <button onclick="quickCraft('Light', 'Wind')" class="px-2.5 py-1.5 rounded-lg bg-cyan-500/15 hover:bg-cyan-500/25 text-cyan-300 border border-cyan-500/30 text-xs font-medium transition">
+              ลองสูตร Aether (อาร์เคน)
+            </button>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-center">
+          
+          <!-- Left: Slot 1 + Slot 2 + Craft Button -->
+          <div class="lg:col-span-6 bg-[#141422] p-5 rounded-2xl border border-gameBorder">
+            <div class="grid grid-cols-1 sm:grid-cols-11 gap-3 items-center">
+              
+              <!-- Slot 1 -->
+              <div class="sm:col-span-5">
+                <label class="block text-xs font-semibold text-slate-400 mb-2">ช่องที่ 1: ธาตุพื้นฐาน</label>
+                <div id="slot1-grid" class="grid grid-cols-3 gap-1.5">
+                  <!-- Rendered via JS -->
+                </div>
+              </div>
+
+              <!-- Plus Sign -->
+              <div class="sm:col-span-1 flex justify-center py-1">
+                <div class="w-8 h-8 rounded-full bg-slate-800 border border-slate-700 flex items-center justify-center text-slate-300 font-bold">
+                  +
+                </div>
+              </div>
+
+              <!-- Slot 2 -->
+              <div class="sm:col-span-5">
+                <label class="block text-xs font-semibold text-slate-400 mb-2">ช่องที่ 2: ธาตุพื้นฐาน</label>
+                <div id="slot2-grid" class="grid grid-cols-3 gap-1.5">
+                  <!-- Rendered via JS -->
+                </div>
+              </div>
+
+            </div>
+
+            <!-- Selected Summary & Craft Action -->
+            <div class="mt-5 pt-4 border-t border-slate-800 flex flex-col sm:flex-row items-center justify-between gap-3">
+              <div class="flex items-center gap-2 text-sm">
+                <span id="craft-preview-1" class="px-3 py-1 rounded-lg bg-slate-800 font-semibold text-white border border-slate-700">Light</span>
+                <span class="text-slate-500 font-bold">+</span>
+                <span id="craft-preview-2" class="px-3 py-1 rounded-lg bg-slate-800 font-semibold text-white border border-slate-700">Fire</span>
+              </div>
+              <button onclick="executeCraft()" class="w-full sm:w-auto px-6 py-2.5 rounded-xl bg-gradient-to-r from-violet-600 to-indigo-600 hover:from-violet-500 hover:to-indigo-500 text-white font-bold text-sm shadow-glow-violet border border-violet-400/50 flex items-center justify-center gap-2 transition active:scale-95">
+                <i data-lucide="sparkles" class="w-4 h-4"></i>
+                หลอมรวม (CRAFT)
+              </button>
+            </div>
+          </div>
+
+          <!-- Right: Craft Output Card -->
+          <div class="lg:col-span-6">
+            <div id="craft-result-card" class="bg-gradient-to-br from-[#1e1e36] to-[#151526] border-2 border-amber-500/40 rounded-2xl p-5 shadow-xl transition-all">
+              <!-- Rendered dynamically by JS -->
+            </div>
+          </div>
+
+        </div>
+
+        <!-- Complete Craft Recipe Matrix Reference -->
+        <div class="mt-6 pt-5 border-t border-gameBorder">
+          <h3 class="text-xs font-bold uppercase tracking-wider text-slate-400 mb-3 flex items-center gap-1.5">
+            <i data-lucide="scroll-text" class="w-4 h-4 text-violet-400"></i>
+            ตารางสูตรผสมทั้งหมด (คลิกที่สูตรเพื่อทดลองหลอมทันที)
+          </h3>
+          <div id="recipe-pills" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+            <!-- Rendered dynamically by JS -->
+          </div>
+        </div>
+      </div>
+
+    </section>
+
+    <!-- ===================================================================== -->
+    <!-- TAB 3: PHILOSOPHY MATRIX & 3-SLOT TURN-BASED LOADOUT BUILDER          -->
+    <!-- ===================================================================== -->
+    <section id="tab-philosophies" class="hidden space-y-8">
+      
+      <!-- 3 Philosophies Comparison Cards -->
+      <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+        
+        <!-- Tao Card -->
+        <div class="game-panel rounded-2xl p-6 border-t-4 border-t-amber-500 flex flex-col justify-between">
+          <div>
+            <div class="flex items-center justify-between mb-3">
+              <span class="px-2.5 py-1 rounded-lg bg-amber-500/15 text-amber-300 border border-amber-500/30 text-xs font-bold">
+                วิถีแห่งสมดุล (จีน)
+              </span>
+              <span class="font-mono text-xs text-slate-400">STANCE & COUNTER</span>
+            </div>
+            <h3 class="text-xl font-bold text-white mb-1">ศาสตร์ Tao (เต๋า)</h3>
+            <p class="text-xs text-slate-400 mb-4">
+              เน้นกำลังภายใน ท่ามือเปล่าและกระบี่บิน คุมจังหวะรุก-รับ ยิ่งโดนโจมตียิ่งสะสมสมดุลเพื่อสวนกลับรุนแรง
+            </p>
+
+            <div class="space-y-3 text-xs">
+              <div class="p-3 rounded-xl bg-[#141422] border border-slate-800">
+                <div class="font-semibold text-amber-300 mb-1">☀️ การตีความแสงสว่าง → Yang (พลังหยาง)</div>
+                <p class="text-slate-300"><em>"ฝ่ามือสุริยันทะลวงฟ้า"</em> — โจมตีเดี่ยวรุนแรง (Burst) และฟื้นฟู HP ตามดาเมจที่ทำได้</p>
+              </div>
+              <div class="p-3 rounded-xl bg-[#141422] border border-slate-800">
+                <div class="font-semibold text-indigo-300 mb-1">🌙 การตีความความมืด → Yin (พลังหยิน)</div>
+                <p class="text-slate-300"><em>"มวยอ่อนจันทรา"</em> — ตั้งท่ารับ (Parry) 1 เทิร์น ลดดาเมจและสวนกลับทันที พร้อมผลักเทิร์นศัตรู</p>
+              </div>
+            </div>
+          </div>
+
+          <div class="mt-5 pt-4 border-t border-slate-800 flex items-center justify-between text-xs">
+            <span class="text-slate-400">ค่าสเตตัสหลัก:</span>
+            <div class="flex gap-1.5 font-mono font-bold">
+              <span class="px-2 py-0.5 rounded bg-rose-500/20 text-rose-300">Power</span>
+              <span class="px-2 py-0.5 rounded bg-sky-500/20 text-sky-300">Defense</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Onmyodo Card -->
+        <div class="game-panel rounded-2xl p-6 border-t-4 border-t-rose-500 flex flex-col justify-between">
+          <div>
+            <div class="flex items-center justify-between mb-3">
+              <span class="px-2.5 py-1 rounded-lg bg-rose-500/15 text-rose-300 border border-rose-500/30 text-xs font-bold">
+                วิถีแห่งจิตวิญญาณ (ญี่ปุ่น)
+              </span>
+              <span class="font-mono text-xs text-slate-400">SPEED & SUMMON</span>
+            </div>
+            <h3 class="text-xl font-bold text-white mb-1">ศาสตร์ Onmyodo (องเมียวโด)</h3>
+            <p class="text-xs text-slate-400 mb-4">
+              เน้นเพลงดาบอิไอความเร็วสูงและยันต์กระดาษ ชิงจังหวะออกท่าก่อน แย่งเทิร์น และอัญเชิญชิกิงามิช่วยตีซ้ำ
+            </p>
+
+            <div class="space-y-3 text-xs">
+              <div class="p-3 rounded-xl bg-[#141422] border border-slate-800">
+                <div class="font-semibold text-yellow-200 mb-1">⛩️ การตีความแสงสว่าง → Kami (เทพเจ้า)</div>
+                <p class="text-slate-300"><em>"เพลงดาบอิไอแสงเทพ"</em> — ออกท่าก่อนเสมอ หากสังหารศัตรูได้จะรับ Extra Turn ฟรีทันที</p>
+              </div>
+              <div class="p-3 rounded-xl bg-[#141422] border border-slate-800">
+                <div class="font-semibold text-purple-300 mb-1">👹 การตีความความมืด → Yokai (อสูรเงา)</div>
+                <p class="text-slate-300"><em>"ยันต์อัญเชิญอสูรเงา"</em> — แปะคำสาปลดเกราะ และเรียกวิญญาณอสูรโจมตีซ้ำทุกจบเทิร์น</p>
+              </div>
+            </div>
+          </div>
+
+          <div class="mt-5 pt-4 border-t border-slate-800 flex items-center justify-between text-xs">
+            <span class="text-slate-400">ค่าสเตตัสหลัก:</span>
+            <div class="flex gap-1.5 font-mono font-bold">
+              <span class="px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300">Speed</span>
+              <span class="px-2 py-0.5 rounded bg-purple-500/20 text-purple-300">Mastery</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Arcane Card -->
+        <div class="game-panel rounded-2xl p-6 border-t-4 border-t-cyan-500 flex flex-col justify-between">
+          <div>
+            <div class="flex items-center justify-between mb-3">
+              <span class="px-2.5 py-1 rounded-lg bg-cyan-500/15 text-cyan-300 border border-cyan-500/30 text-xs font-bold">
+                วิถีแห่งเวทมนตร์ (ตะวันตก)
+              </span>
+              <span class="font-mono text-xs text-slate-400">AOE NUKE & FIELD</span>
+            </div>
+            <h3 class="text-xl font-bold text-white mb-1">ศาสตร์ Arcane (อาร์เคน)</h3>
+            <p class="text-xs text-slate-400 mb-4">
+              เน้นวงแหวนเวทระยะไกล สกิลโจมตีหมู่ทั้งสนาม (AoE) และกางอาณาเขตเพื่อเร่งปฏิกิริยาธาตุ
+            </p>
+
+            <div class="space-y-3 text-xs">
+              <div class="p-3 rounded-xl bg-[#141422] border border-slate-800">
+                <div class="font-semibold text-cyan-300 mb-1">✨ การตีความแสงสว่าง → Aether (แสงสวรรค์)</div>
+                <p class="text-slate-300"><em>"วงแหวนพิพากษา"</em> — โจมตีศัตรูทุกตัวพร้อมกัน และลบล้างบัฟทั้งหมดบนตัวศัตรู</p>
+              </div>
+              <div class="p-3 rounded-xl bg-[#141422] border border-slate-800">
+                <div class="font-semibold text-fuchsia-300 mb-1">🌀 การตีความความมืด → Abyss (ห้วงอเวจี)</div>
+                <p class="text-slate-300"><em>"หลุมดำกลืนมิติ"</em> — ดูดสถานะผิดปกติทั้งหมดบนศัตรูมาระเบิดเป็นดาเมจทะลุเกราะ</p>
+              </div>
+            </div>
+          </div>
+
+          <div class="mt-5 pt-4 border-t border-slate-800 flex items-center justify-between text-xs">
+            <span class="text-slate-400">ค่าสเตตัสหลัก:</span>
+            <div class="flex gap-1.5 font-mono font-bold">
+              <span class="px-2 py-0.5 rounded bg-rose-500/20 text-rose-300">Power</span>
+              <span class="px-2 py-0.5 rounded bg-purple-500/20 text-purple-300">Mastery</span>
+            </div>
+          </div>
+        </div>
+
+      </div>
+
+      <!-- Interactive 3-Slot Stance Loadout Builder -->
+      <div class="game-panel rounded-2xl p-6 border-2 border-cyan-500/30">
+        <div class="flex flex-col md:flex-row md:items-center justify-between gap-2 mb-5">
+          <div>
+            <h2 class="text-lg font-bold text-white flex items-center gap-2">
+              <i data-lucide="layers" class="w-5 h-5 text-cyan-400"></i>
+              จำลองการจัดเด็ค 3 กระบวนท่า (3-Slot Stance Loadout)
+            </h2>
+            <p class="text-xs sm:text-sm text-slate-400">
+              ทดลองเลือกธาตุประจำศาสตร์ใส่ลงช่องต่อสู้ทั้ง 3 ช่อง เพื่อดูคอมโบประสาน (Chain Synergy) ในฉาก Turn-Based
+            </p>
+          </div>
+          <span class="text-xs font-mono px-3 py-1 rounded-lg bg-slate-800 text-slate-300 border border-slate-700 self-start">
+            SHARED AP: 3 / TURN
+          </span>
+        </div>
+
+        <!-- 3 Deck Slots -->
+        <div class="grid grid-cols-1 md:grid-cols-3 gap-4 mb-5">
+          <div class="bg-[#141422] p-4 rounded-xl border border-violet-500/40">
+            <div class="flex items-center justify-between text-xs mb-2">
+              <span class="font-mono font-bold text-violet-300">SLOT 1 • เปิดจังหวะ (Vanguard)</span>
+            </div>
+            <select id="deck-slot-1" onchange="updateDeckSynergy()" class="w-full bg-gameCard border border-slate-700 rounded-xl px-3 py-2.5 text-sm text-white font-medium focus:outline-none focus:border-violet-500">
+              <!-- Populated by JS -->
+            </select>
+            <div id="deck-desc-1" class="mt-2.5 text-xs text-slate-400"></div>
+          </div>
+
+          <div class="bg-[#141422] p-4 rounded-xl border border-cyan-500/40">
+            <div class="flex items-center justify-between text-xs mb-2">
+              <span class="font-mono font-bold text-cyan-300">SLOT 2 • ทำคอมโบ (Catalyst)</span>
+            </div>
+            <select id="deck-slot-2" onchange="updateDeckSynergy()" class="w-full bg-gameCard border border-slate-700 rounded-xl px-3 py-2.5 text-sm text-white font-medium focus:outline-none focus:border-cyan-500">
+              <!-- Populated by JS -->
+            </select>
+            <div id="deck-desc-2" class="mt-2.5 text-xs text-slate-400"></div>
+          </div>
+
+          <div class="bg-[#141422] p-4 rounded-xl border border-amber-500/40">
+            <div class="flex items-center justify-between text-xs mb-2">
+              <span class="font-mono font-bold text-amber-300">SLOT 3 • ปิดฉาก (Finisher)</span>
+            </div>
+            <select id="deck-slot-3" onchange="updateDeckSynergy()" class="w-full bg-gameCard border border-slate-700 rounded-xl px-3 py-2.5 text-sm text-white font-medium focus:outline-none focus:border-amber-500">
+              <!-- Populated by JS -->
+            </select>
+            <div id="deck-desc-3" class="mt-2.5 text-xs text-slate-400"></div>
+          </div>
+        </div>
+
+        <!-- Synergy Analysis Output -->
+        <div id="synergy-output" class="bg-gradient-to-r from-violet-950/50 via-[#18182b] to-cyan-950/50 border border-violet-500/30 rounded-xl p-4">
+          <!-- Rendered by JS -->
+        </div>
+      </div>
+
+    </section>
+
+  </main>
+
+  <script>
+    // =========================================================================
+    // DATA & STATE MANAGEMENT
+    // =========================================================================
+    const STORAGE_KEY = 'roll_element_roadmap_v1';
+
+    const DEFAULT_PHASES = [
+      {
+        id: 'phase-1',
+        badge: 'PHASE 1 • สัปดาห์ที่ 1-2',
+        title: 'โครงสร้าง UI, ระบบสุ่ม (Roll) และ 6 ธาตุพื้นฐาน',
+        accent: 'violet',
+        description: 'วางรากฐานหน้าต่าง GUI หลัก ระบบกาชา 6 ธาตุสากล และโครงสร้างไอเทมแบบ Shard / Essence / Rune',
+        tasks: [
+          {
+            id: 't-101',
+            title: 'นำเข้าชุดไอคอน 4x4 และกรอบหน้าต่าง UI หลัก (Roll, Inventory, Index, Craft, Upgrades)',
+            category: 'UI & Art',
+            priority: 'สูง',
+            completed: true,
+            note: 'ตั้งค่า Scale/Slice 9-Grid บน Roblox Studio ให้รองรับทุกขนาดหน้าจอ (PC, Mobile, Tablet) พร้อมปุ่ม Auto Roll และแถบ Rarity ด้านล่าง'
+          },
+          {
+            id: 't-102',
+            title: 'สร้างระบบสุ่ม Gacha พร้อมเรตความแรร์และระบบ Luck Boost',
+            category: 'ระบบสุ่ม & คราฟต์',
+            priority: 'สูง',
+            completed: true,
+            note: 'กำหนดน้ำหนักการสุ่ม: Common 60%, Uncommon 25%, Rare 10%, Epic 4%, Legendary 0.9%, Mythic 0.1% และคำนวณตัวคูณจาก Luck Boost'
+          },
+          {
+            id: 't-103',
+            title: 'ออกแบบโครงสร้างข้อมูลไอเทมแบบ Shard / Essence / Rune พร้อมคำขยาย (Mutation)',
+            category: 'ระบบสุ่ม & คราฟต์',
+            priority: 'สูง',
+            completed: false,
+            note: 'แบ่งคำเรียกตามความแรร์ (Shard → Essence → Rune → Relic) และสุ่มติดคำนำหน้าเช่น Pure, Overcharged, Corrupted เพื่อเพิ่มมูลค่า'
+          },
+          {
+            id: 't-104',
+            title: 'สร้างระบบ 6 ธาตุพื้นฐานสากล (ดิน, น้ำ, ลม, ไฟ, แสงสว่าง, ความมืด) และสมุด Index',
+            category: 'สมดุล & โปรเกรสชัน',
+            priority: 'กลาง',
+            completed: false,
+            note: 'บันทึกประวัติการค้นพบธาตุทั้ง 6 ลง DataStore และแสดงผลในหน้า Element Index'
+          }
+        ]
+      },
+      {
+        id: 'phase-2',
+        badge: 'PHASE 2 • สัปดาห์ที่ 3-4',
+        title: 'ระบบศาสตร์ (Philosophies) และเครื่องคราฟต์ 2 ช่อง',
+        accent: 'amber',
+        description: 'พัฒนาระบบหลอมรวมธาตุพื้นฐาน 2 ชนิดเข้ากับวิถีแห่งศาสตร์ (Tao, Onmyodo, Arcane) โดยไม่ให้สุ่มได้ตรงๆ',
+        tasks: [
+          {
+            id: 't-201',
+            title: 'พัฒนาระบบเครื่อง Craft 2 ช่อง (ผสมธาตุพื้นฐาน 2 ชนิดเพื่อปลดล็อกธาตุประจำศาสตร์)',
+            category: 'ระบบสุ่ม & คราฟต์',
+            priority: 'สูง',
+            completed: false,
+            note: 'ผู้เล่นเลือกธาตุพื้นฐาน 2 ชิ้นในหน้า Craft แล้วกดหลอมรวม เพื่อเปลี่ยนเป็นธาตุขั้นสูงของแต่ละศาสตร์ (ล็อกไม่ให้ออกในตู้ Roll)'
+          },
+          {
+            id: 't-202',
+            title: 'ตั้งค่าสูตรสาย Tao (เต๋า): Light + Fire = Yang (สุริยัน), Dark + Water = Yin (จันทรา)',
+            category: 'ระบบสุ่ม & คราฟต์',
+            priority: 'สูง',
+            completed: false,
+            note: 'รวมถึงธาตุสายปราณอื่นๆ ของเต๋า เช่น Jade (ดิน+น้ำ) และ Zephyr (ลม+น้ำ) พร้อมเอฟเฟกต์พู่กันจีนและวงแหวนหยินหยาง'
+          },
+          {
+            id: 't-203',
+            title: 'ตั้งค่าสูตรสาย Onmyodo (องเมียวโด): Light + Earth = Kami, Dark + Wind = Yokai',
+            category: 'ระบบสุ่ม & คราฟต์',
+            priority: 'สูง',
+            completed: false,
+            note: 'เพิ่มสูตร Amaterasu (ไฟ+แสง) และ Fujin Gale (ลม+ไฟ) พร้อมเอฟเฟกต์ยันต์กระดาษและเสาโทริอิ'
+          },
+          {
+            id: 't-204',
+            title: 'ตั้งค่าสูตรสาย Arcane (อาร์เคน): Light + Wind = Aether, Dark + Earth = Abyss',
+            category: 'ระบบสุ่ม & คราฟต์',
+            priority: 'สูง',
+            completed: false,
+            note: 'เพิ่มสูตร Glacier (น้ำ+ลม) และ Inferno (ไฟ+ดิน) พร้อมเอฟเฟกต์วงแหวนเวทมนตร์เรขาคณิต'
+          },
+          {
+            id: 't-205',
+            title: 'เพิ่มระบบบัฟถาวรใน Element Index เมื่อสะสมธาตุครบแต่ละศาสตร์',
+            category: 'สมดุล & โปรเกรสชัน',
+            priority: 'กลาง',
+            completed: false,
+            note: 'เช่น สะสมสาย Tao ครบ 6 ธาตุ ได้ Defense & Mastery +15%, สะสมสาย Arcane ครบได้ Power +20%'
+          }
+        ]
+      },
+      {
+        id: 'phase-3',
+        badge: 'PHASE 3 • สัปดาห์ที่ 5-6',
+        title: 'ระบบต่อสู้ Turn-Based สไตล์ Anime Pixel Legend',
+        accent: 'cyan',
+        description: 'สร้างฉากปะทะมุมมองด้านข้าง ระบบสลับ 3 กระบวนท่า แต้ม AP และคัตซีนไม้ตายพิกเซลสุดอลังการ',
+        tasks: [
+          {
+            id: 't-301',
+            title: 'จัดมุมกล้องฉากต่อสู้ด้านข้าง (Side-View Arena) และ UI แถบคำสั่งเทิร์นเบส',
+            category: 'UI & Art',
+            priority: 'สูง',
+            completed: false,
+            note: 'ล็อกมุมกล้องด้านข้างแบบซ้ายปะทะขวา แสดงแถบลำดับเทิร์น (Turn Order) ด้านบน และปุ่มสกิลสไตล์ RPG ด้านล่าง'
+          },
+          {
+            id: 't-302',
+            title: 'สร้างระบบจัดทีม 3 กระบวนท่า (3-Slot Stance Loadout) สลับธาตุกลางฉากต่อสู้ได้',
+            category: 'ระบบต่อสู้',
+            priority: 'สูง',
+            completed: false,
+            note: 'ผู้เล่นพกธาตุประจำศาสตร์ได้ 3 ช่อง กดสลับท่ายืน (Idle Animation) และชุดสกิลระหว่างเทิร์นเพื่อแก้ทางศัตรู'
+          },
+          {
+            id: 't-303',
+            title: 'พัฒนาระบบ Shared AP (แต้มพลังงานร่วม), หลอดเกราะ (Break Gauge) และ Chain Follow-up',
+            category: 'ระบบต่อสู้',
+            priority: 'สูง',
+            completed: false,
+            note: 'เมื่อใช้ธาตุชนะทางตีจนเกราะศัตรูแตก อีก 2 กระบวนท่าที่พกมาจะพุ่งออกมาโจมตีประสานอัตโนมัติ'
+          },
+          {
+            id: 't-304',
+            title: 'ออกแบบชุดสกิล 4 ปุ่มตามศาสตร์ (Tao: ตั้งท่า/สวนกลับ, Onmyodo: ชิงเทิร์น, Arcane: เวทหมู่)',
+            category: 'ระบบต่อสู้',
+            priority: 'สูง',
+            completed: false,
+            note: 'แยกกลไกการเล่นให้ชัดเจน: Basic Strike (+1 AP), Martial Technique (1-2 AP), Secret Art (เกจ 100%) และ Passive'
+          },
+          {
+            id: 't-305',
+            title: 'ทำแถบคัตซีนท่าไม้ตาย 2D Pixel Cut-in และตัวเลขดาเมจพิกเซลเด้งตาม Stats',
+            category: 'UI & Art',
+            priority: 'กลาง',
+            completed: false,
+            note: 'แสดงภาพ Cut-in พาดกลางจอก่อนปล่อยท่าไม้ตาย และคำนวณตัวเลขดาเมจจาก Power, Defense และ Mastery'
+          }
+        ]
+      },
+      {
+        id: 'phase-4',
+        badge: 'PHASE 4 • สัปดาห์ที่ 7-8',
+        title: 'ระบบอัปเกรด, เควสต์ และการเปิดทดสอบ (Launch)',
+        accent: 'emerald',
+        description: 'เติมเต็มระบบการเติบโตระยะยาว เควสต์รายวัน การอัปดาวกระบวนท่า และการปรับสมดุลก่อนเปิดจริง',
+        tasks: [
+          {
+            id: 't-401',
+            title: 'ระบบเก็บค่า Mastery เพื่อปลดล็อกสกิล X, C และ Passive ประจำวิชา',
+            category: 'สมดุล & โปรเกรสชัน',
+            priority: 'สูง',
+            completed: false,
+            note: 'นำธาตุลงต่อสู้เพื่อเก็บ EXP กระบวนท่า ปลดล็อกสกิลขั้นสูงตามระดับ Mastery'
+          },
+          {
+            id: 't-402',
+            title: 'ระบบ Star Awakening (1★-5★) ในหน้า Upgrades โดยใช้เศษธาตุซ้ำและ Coins',
+            category: 'สมดุล & โปรเกรสชัน',
+            priority: 'สูง',
+            completed: false,
+            note: 'ช่วยระบายเศษธาตุซ้ำจากการสุ่ม ยิ่งดาวสูง เอฟเฟกต์พิกเซลยิ่งใหญ่และตัวคูณสเตตัสยิ่งแรง'
+          },
+          {
+            id: 't-403',
+            title: 'ระบบ Quest รายวัน, กล่อง Rewards, Leaderboard และ Auto Roll',
+            category: 'ระบบสุ่ม & คราฟต์',
+            priority: 'กลาง',
+            completed: false,
+            note: 'เชื่อมโยงไอคอนแถบบน (Quest, Gift, Leaderboard) ให้แจก Coins และน้ำยา Luck Boost'
+          },
+          {
+            id: 't-404',
+            title: 'ทดสอบสมดุลดาเมจ ตรวจสอบบั๊ก DataStore และเปิด Alpha/Beta Test',
+            category: 'ระบบต่อสู้',
+            priority: 'สูง',
+            completed: false,
+            note: 'เช็กความเสถียรของระบบเซฟไอเทม ปรับจูนความยากบอสในดันเจี้ยน และเก็บฟีดแบ็กผู้เล่นกลุ่มแรก'
+          }
+        ]
+      }
+    ];
+
+    // Base Elements for Craft Lab
+    const BASE_ELEMENTS = [
+      { id: 'Fire', name: 'ไฟ (Fire)', icon: '🔥', color: 'text-orange-400', bg: 'bg-orange-500/15 border-orange-500/40' },
+      { id: 'Water', name: 'น้ำ (Water)', icon: '💧', color: 'text-sky-400', bg: 'bg-sky-500/15 border-sky-500/40' },
+      { id: 'Wind', name: 'ลม (Wind)', icon: '🌪️', color: 'text-emerald-400', bg: 'bg-emerald-500/15 border-emerald-500/40' },
+      { id: 'Earth', name: 'ดิน (Earth)', icon: '🪨', color: 'text-amber-500', bg: 'bg-amber-500/15 border-amber-500/40' },
+      { id: 'Light', name: 'แสง (Light)', icon: '✨', color: 'text-yellow-300', bg: 'bg-yellow-400/15 border-yellow-400/40' },
+      { id: 'Dark', name: 'มืด (Dark)', icon: '🌑', color: 'text-purple-400', bg: 'bg-purple-500/15 border-purple-500/40' },
+    ];
+
+    // Craft Recipes Database (Order-independent pair lookup)
+    const CRAFT_RECIPES = [
+      {
+        pair: ['Light', 'Fire'],
+        result: 'Yang (พลังหยาง — สุริยัน)',
+        philosophy: 'ศาสตร์ Tao (เต๋า)',
+        philBadge: 'bg-amber-500/20 text-amber-300 border-amber-500/40',
+        rarity: 'LEGENDARY',
+        rarityColor: 'text-amber-400',
+        stats: 'Power +45% | Luck +10%',
+        moveName: 'ฝ่ามือสุริยันทะลวงฟ้า (Solar Palm)',
+        moveDesc: 'โจมตีเดี่ยวรุนแรงทะลุเกราะ และฟื้นฟู HP ตัวเอง 25% ของความเสียหายที่ทำได้',
+        vfx: 'วงแหวนหยินหยางสีทองเพลิง + พู่กันหมึกสะบัด'
+      },
+      {
+        pair: ['Dark', 'Water'],
+        result: 'Yin (พลังหยิน — จันทรา)',
+        philosophy: 'ศาสตร์ Tao (เต๋า)',
+        philBadge: 'bg-amber-500/20 text-amber-300 border-amber-500/40',
+        rarity: 'LEGENDARY',
+        rarityColor: 'text-amber-400',
+        stats: 'Defense +50% | Mastery +25%',
+        moveName: 'มวยอ่อนจันทราสะท้อนกลับ (Lunar Parry)',
+        moveDesc: 'ตั้งท่ารับการโจมตี 1 เทิร์น ลดดาเมจ 60% แล้วสวนกลับทันที พร้อมผลักเทิร์นศัตรูให้ช้าลง',
+        vfx: 'ม่านน้ำหมึกขาว-ดำหมุนวนรอบตัวละคร'
+      },
+      {
+        pair: ['Light', 'Earth'],
+        result: 'Kami (แสงเทพเจ้าผู้พิทักษ์)',
+        philosophy: 'ศาสตร์ Onmyodo (องเมียวโด)',
+        philBadge: 'bg-rose-500/20 text-rose-300 border-rose-500/40',
+        rarity: 'LEGENDARY',
+        rarityColor: 'text-amber-400',
+        stats: 'Speed +40% | Power +30%',
+        moveName: 'เพลงดาบอิไอแสงเทพ (Divine Iaijutsu)',
+        moveDesc: 'สกิลความเร็วสูง (ได้ออกท่าก่อนเสมอ) หากสังหารศัตรูได้จะได้รับ Extra Turn ฟรีทันที',
+        vfx: 'เสาโทริอิสีทอง + รอยฟันดาบแสงพิกเซล'
+      },
+      {
+        pair: ['Dark', 'Wind'],
+        result: 'Yokai (เงาอสูรต้องสาป)',
+        philosophy: 'ศาสตร์ Onmyodo (องเมียวโด)',
+        philBadge: 'bg-rose-500/20 text-rose-300 border-rose-500/40',
+        rarity: 'LEGENDARY',
+        rarityColor: 'text-amber-400',
+        stats: 'Mastery +50% | Speed +25%',
+        moveName: 'ค่ายกลยันต์อัญเชิญอสูร (Shikigami Curse)',
+        moveDesc: 'แปะคำสาปลดเกราะศัตรู 30% และอัญเชิญวิญญาณอสูรออกมาโจมตีซ้ำทุกจบเทิร์น',
+        vfx: 'ยันต์กระดาษปลิวว่อน + กรงเล็บอสูรสีม่วงคราม'
+      },
+      {
+        pair: ['Light', 'Wind'],
+        result: 'Aether (แสงสวรรค์พิพากษา)',
+        philosophy: 'ศาสตร์ Arcane (อาร์เคน)',
+        philBadge: 'bg-cyan-500/20 text-cyan-300 border-cyan-500/40',
+        rarity: 'LEGENDARY',
+        rarityColor: 'text-amber-400',
+        stats: 'Power +40% | Mastery +30%',
+        moveName: 'วงแหวนเวทพิพากษา (Judgment Array)',
+        moveDesc: 'โจมตีศัตรูทุกตัวพร้อมกัน (All Enemies) และลบล้างบัฟทั้งหมดบนตัวศัตรู',
+        vfx: 'วงแหวนเวทมนตร์เรขาคณิตกลางอากาศ + ลำแสงดาวตก'
+      },
+      {
+        pair: ['Dark', 'Earth'],
+        result: 'Abyss (ห้วงอเวจีกลืนมิติ)',
+        philosophy: 'ศาสตร์ Arcane (อาร์เคน)',
+        philBadge: 'bg-cyan-500/20 text-cyan-300 border-cyan-500/40',
+        rarity: 'LEGENDARY',
+        rarityColor: 'text-amber-400',
+        stats: 'Mastery +55% | Power +25%',
+        moveName: 'หลุมดำกลืนสรรพสิ่ง (Singularity Collapse)',
+        moveDesc: 'ดูดสถานะผิดปกติทั้งหมดบนตัวศัตรูมาระเบิดเป็นดาเมจทะลุเกราะรุนแรง',
+        vfx: 'หลุมดำแรงโน้มถ่วง + รอยแยกมิติสีม่วงทมิฬ'
+      },
+      {
+        pair: ['Light', 'Dark'],
+        result: 'Primordial Eclipse (สุริยคราสบรรพกาล)',
+        philosophy: 'ผสานข้ามศาสตร์ (Mythic Hybrid)',
+        philBadge: 'bg-fuchsia-500/20 text-fuchsia-300 border-fuchsia-500/40',
+        rarity: 'MYTHIC 0.1%',
+        rarityColor: 'text-rose-400',
+        stats: 'All Stats +50% | +1 Starting AP',
+        moveName: 'ทวิลักษณ์ดับสูญ (Eclipse Annihilation)',
+        moveDesc: 'สลับขั้วแสงและความมืด โจมตี 2 จังหวะทั้งเดี่ยวและหมู่ พร้อมรีเซ็ตคูลดาวน์เพื่อนร่วมเด็ค',
+        vfx: 'สุริยคราสเต็มดวง + คัตซีนพิกเซลเต็มหน้าจอ'
+      },
+      {
+        pair: ['Fire', 'Earth'],
+        result: 'Jade Magma (ศิลาหลอมหยกแดง)',
+        philosophy: 'ศาสตร์ Tao (เต๋า)',
+        philBadge: 'bg-amber-500/20 text-amber-300 border-amber-500/40',
+        rarity: 'EPIC',
+        rarityColor: 'text-purple-400',
+        stats: 'Defense +35% | Power +25%',
+        moveName: 'กายาหยกอัคคี (Molten Jade Armor)',
+        moveDesc: 'สร้างโล่ป้องกันตามค่า Defense และเผาไหม้ศัตรูทุกตัวที่เข้ามาโจมตีประชิด',
+        vfx: 'เกราะหยกเรืองแสงสีส้มทอง'
+      },
+      {
+        pair: ['Water', 'Wind'],
+        result: 'Glacier Tempest (พายุเหมันต์)',
+        philosophy: 'ศาสตร์ Arcane (อาร์เคน)',
+        philBadge: 'bg-cyan-500/20 text-cyan-300 border-cyan-500/40',
+        rarity: 'EPIC',
+        rarityColor: 'text-purple-400',
+        stats: 'Mastery +35% | Speed +20%',
+        moveName: 'หอกน้ำแข็งสัมบูรณ์ (Absolute Zero Lance)',
+        moveDesc: 'ยิงหอกน้ำแข็งแช่แข็งศัตรู ลดความเร็วและทำให้เสีย AP ในเทิร์นถัดไป',
+        vfx: 'ผลึกน้ำแข็งพิกเซล + พายุหิมะ'
+      },
+      {
+        pair: ['Fire', 'Wind'],
+        result: 'Raijin Storm (อัสนีบาตวายุเทพ)',
+        philosophy: 'ศาสตร์ Onmyodo (องเมียวโด)',
+        philBadge: 'bg-rose-500/20 text-rose-300 border-rose-500/40',
+        rarity: 'EPIC',
+        rarityColor: 'text-purple-400',
+        stats: 'Speed +45% | Crit +25%',
+        moveName: 'อัสนีแปดทิศ (Eightfold Thunder Flash)',
+        moveDesc: 'พุ่งฟันสายฟ้า 8 ฮิตต่อเนื่อง การันตีติดคริติคอลเมื่อศัตรูติดสถานะดีบัฟ',
+        vfx: 'สายฟ้าสีคราม-ทองฟาดรัวทั่วสนาม'
+      }
+    ];
+
+    // App State
+    let appState = {
+      phases: JSON.parse(JSON.stringify(DEFAULT_PHASES)),
+      activeFilter: 'ALL',
+      expandedTasks: {},
+      craftSlot1: 'Light',
+      craftSlot2: 'Fire'
+    };
+
+    // Load from localStorage
+    function loadState() {
+      try {
+        const saved = localStorage.getItem(STORAGE_KEY);
+        if (saved) {
+          const parsed = JSON.parse(saved);
+          if (parsed && Array.isArray(parsed.phases)) {
+            appState.phases = parsed.phases;
+          }
+        }
+      } catch (e) {
+        console.warn('Could not load saved state:', e);
+      }
+    }
+
+    // Save to localStorage
+    function saveState() {
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify({
+          phases: appState.phases
+        }));
+      } catch (e) {
+        console.warn('Could not save state:', e);
+      }
+    }
+
+    // Show Toast
+    function showToast(message, type = 'success') {
+      const container = document.getElementById('toast-container');
+      const toast = document.createElement('div');
+      const borderClass = type === 'success' ? 'border-emerald-500/50 text-emerald-300' : 'border-violet-500/50 text-violet-300';
+      toast.className = `pointer-events-auto bg-[#1c1c2e]/95 backdrop-blur-md border ${borderClass} px-4 py-2.5 rounded-xl shadow-xl text-xs font-medium flex items-center gap-2 transform transition-all duration-300 translate-y-2 opacity-0`;
+      toast.innerHTML = `<i data-lucide="check-circle-2" class="w-4 h-4 shrink-0"></i><span>${message}</span>`;
+      container.appendChild(toast);
+      lucide.createIcons();
+
+      requestAnimationFrame(() => {
+        toast.classList.remove('translate-y-2', 'opacity-0');
+      });
+
+      setTimeout(() => {
+        toast.classList.add('opacity-0', 'translate-y-2');
+        setTimeout(() => toast.remove(), 300);
+      }, 2400);
+    }
+
+    // =========================================================================
+    // TAB NAVIGATION
+    // =========================================================================
+    function switchTab(tabName) {
+      const tabs = ['roadmap', 'craft-lab', 'philosophies'];
+      tabs.forEach(t => {
+        const section = document.getElementById(`tab-${t}`);
+        const btn = document.getElementById(`tab-btn-${t}`);
+        if (t === tabName) {
+          section.classList.remove('hidden');
+          btn.className = 'tab-btn flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-semibold transition whitespace-nowrap bg-violet-600 text-white shadow-glow-violet border border-violet-400/50';
+        } else {
+          section.classList.add('hidden');
+          btn.className = 'tab-btn flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-medium transition whitespace-nowrap bg-gameCard hover:bg-gameCardHover text-slate-300 border border-gameBorder';
+        }
+      });
+      lucide.createIcons();
+    }
+
+    // =========================================================================
+    // ROADMAP RENDERING & INTERACTIONS
+    // =========================================================================
+    function updateOverallProgress() {
+      let total = 0;
+      let completed = 0;
+      let activePhaseName = 'เสร็จสมบูรณ์ 🎉';
+
+      for (const phase of appState.phases) {
+        const phaseTotal = phase.tasks.length;
+        const phaseDone = phase.tasks.filter(t => t.completed).length;
+        total += phaseTotal;
+        completed += phaseDone;
+
+        if (phaseDone < phaseTotal && activePhaseName === 'เสร็จสมบูรณ์ 🎉') {
+          activePhaseName = phase.badge.split('•')[0].trim();
+        }
+      }
+
+      const percent = total === 0 ? 0 : Math.round((completed / total) * 100);
+      document.getElementById('overall-percent').textContent = `${percent}%`;
+      document.getElementById('overall-progress-bar').style.width = `${percent}%`;
+      document.getElementById('completed-count').textContent = completed;
+      document.getElementById('total-count').textContent = total;
+      document.getElementById('active-phase-badge').textContent = activePhaseName;
+    }
+
+    function setFilter(category) {
+      appState.activeFilter = category;
+      document.querySelectorAll('.filter-chip').forEach(btn => {
+        if (btn.dataset.filter === category) {
+          btn.className = 'filter-chip px-3 py-1.5 rounded-xl text-xs font-semibold bg-violet-600 text-white border border-violet-400/50 transition';
+        } else {
+          btn.className = 'filter-chip px-3 py-1.5 rounded-xl text-xs font-medium bg-slate-800/90 hover:bg-slate-700 text-slate-300 border border-slate-700 transition';
+        }
+      });
+      renderPhases();
+    }
+
+    function toggleTaskComplete(phaseId, taskId, event) {
+      event.stopPropagation();
+      const phase = appState.phases.find(p => p.id === phaseId);
+      if (!phase) return;
+      const task = phase.tasks.find(t => t.id === taskId);
+      if (!task) return;
+
+      task.completed = !task.completed;
+      saveState();
+      renderPhases();
+      updateOverallProgress();
+      showToast(task.completed ? `เสร็จสิ้น: ${task.title.slice(0, 32)}...` : 'ยกเลิกสถานะเสร็จสิ้นแล้ว');
+    }
+
+    function toggleTaskExpand(taskId) {
+      appState.expandedTasks[taskId] = !appState.expandedTasks[taskId];
+      renderPhases();
+    }
+
+    function toggleAddTaskForm(phaseId) {
+      const form = document.getElementById(`add-form-${phaseId}`);
+      if (form) {
+        form.classList.toggle('hidden');
+        const input = document.getElementById(`new-title-${phaseId}`);
+        if (!form.classList.contains('hidden') && input) {
+          input.focus();
+        }
+      }
+    }
+
+    function handleAddTask(phaseId, event) {
+      event.preventDefault();
+      const titleInput = document.getElementById(`new-title-${phaseId}`);
+      const catInput = document.getElementById(`new-cat-${phaseId}`);
+      const prioInput = document.getElementById(`new-prio-${phaseId}`);
+      const noteInput = document.getElementById(`new-note-${phaseId}`);
+
+      const title = titleInput.value.trim();
+      if (!title) return;
+
+      const phase = appState.phases.find(p => p.id === phaseId);
+      if (!phase) return;
+
+      phase.tasks.push({
+        id: 't-' + Date.now(),
+        title: title,
+        category: catInput.value,
+        priority: prioInput.value,
+        completed: false,
+        note: noteInput.value.trim() || 'งานเพิ่มเติมที่สร้างโดยผู้พัฒนา'
+      });
+
+      saveState();
+      renderPhases();
+      updateOverallProgress();
+      showToast('เพิ่มรายการงานใหม่เรียบร้อยแล้ว');
+    }
+
+    function getCategoryBadgeStyle(category) {
+      switch (category) {
+        case 'UI & Art': return 'bg-pink-500/15 text-pink-300 border-pink-500/30';
+        case 'ระบบสุ่ม & คราฟต์': return 'bg-amber-500/15 text-amber-300 border-amber-500/30';
+        case 'ระบบต่อสู้': return 'bg-cyan-500/15 text-cyan-300 border-cyan-500/30';
+        default: return 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30';
+      }
+    }
+
+    function getPhaseAccentClasses(accent) {
+      const map = {
+        violet: { badge: 'bg-violet-500/20 text-violet-300 border-violet-500/40', bar: 'bg-violet-500' },
+        amber: { badge: 'bg-amber-500/20 text-amber-300 border-amber-500/40', bar: 'bg-amber-500' },
+        cyan: { badge: 'bg-cyan-500/20 text-cyan-300 border-cyan-500/40', bar: 'bg-cyan-500' },
+        emerald: { badge: 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40', bar: 'bg-emerald-500' },
+      };
+      return map[accent] || map.violet;
+    }
+
+    function renderPhases() {
+      const container = document.getElementById('phases-container');
+      container.innerHTML = '';
+
+      appState.phases.forEach(phase => {
+        const filteredTasks = appState.activeFilter === 'ALL'
+          ? phase.tasks
+          : phase.tasks.filter(t => t.category === appState.activeFilter);
+
+        const totalInPhase = phase.tasks.length;
+        const doneInPhase = phase.tasks.filter(t => t.completed).length;
+        const phasePercent = totalInPhase === 0 ? 0 : Math.round((doneInPhase / totalInPhase) * 100);
+        const accentCls = getPhaseAccentClasses(phase.accent);
+
+        const card = document.createElement('div');
+        card.className = 'game-panel rounded-2xl p-5 flex flex-col justify-between transition-all';
+
+        let tasksHtml = '';
+        if (filteredTasks.length === 0) {
+          tasksHtml = `
+            <div class="py-8 text-center text-xs text-slate-500 bg-[#141422] rounded-xl border border-dashed border-slate-800">
+              ไม่มีรายการงานในหมวดหมู่ "${appState.activeFilter}" สำหรับเฟสนี้
+            </div>
+          `;
+        } else {
+          tasksHtml = filteredTasks.map(task => {
+            const isExpanded = !!appState.expandedTasks[task.id];
+            const prioStyle = task.priority === 'สูง'
+              ? 'bg-rose-500/15 text-rose-300 border-rose-500/30'
+              : 'bg-slate-700/40 text-slate-300 border-slate-600/40';
+
+            return `
+              <div onclick="toggleTaskExpand('${task.id}')" class="group cursor-pointer rounded-xl p-3.5 border transition-all ${task.completed ? 'bg-[#141422]/60 border-emerald-500/25 opacity-80' : 'bg-[#151525] hover:bg-[#1a1a2e] border-slate-800 hover:border-violet-500/40'}">
+                <div class="flex items-start gap-3">
+                  <button type="button" onclick="toggleTaskComplete('${phase.id}', '${task.id}', event)" class="mt-0.5 w-5 h-5 rounded-md border flex items-center justify-center shrink-0 transition ${task.completed ? 'bg-emerald-500 border-emerald-400 text-slate-950' : 'bg-slate-900 border-slate-600 group-hover:border-violet-400'}">
+                    ${task.completed ? '<i data-lucide="check" class="w-3.5 h-3.5 stroke-[3]"></i>' : ''}
+                  </button>
+                  <div class="flex-1 min-w-0">
+                    <div class="text-sm font-medium leading-snug ${task.completed ? 'line-through text-slate-400' : 'text-slate-100'}">
+                      ${task.title}
+                    </div>
+                    <div class="flex flex-wrap items-center gap-1.5 mt-2">
+                      <span class="px-2 py-0.5 text-[11px] font-medium rounded-md border ${getCategoryBadgeStyle(task.category)}">
+                        ${task.category}
+                      </span>
+                      <span class="px-2 py-0.5 text-[11px] font-medium rounded-md border ${prioStyle}">
+                        สำคัญ${task.priority}
+                      </span>
+                      <span class="ml-auto text-[11px] text-slate-500 flex items-center gap-1 group-hover:text-violet-300 transition">
+                        ${isExpanded ? 'ซ่อนรายละเอียด' : 'รายละเอียด'}
+                        <i data-lucide="${isExpanded ? 'chevron-up' : 'chevron-down'}" class="w-3 h-3"></i>
+                      </span>
+                    </div>
+                    ${isExpanded ? `
+                      <div class="mt-2.5 pt-2.5 border-t border-slate-800/90 text-xs text-slate-300 leading-relaxed bg-slate-900/60 p-2.5 rounded-lg">
+                        <span class="text-violet-400 font-semibold">แนวทางพัฒนา: </span>${task.note}
+                      </div>
+                    ` : ''}
+                  </div>
+                </div>
+              </div>
+            `;
+          }).join('');
+        }
+
+        card.innerHTML = `
+          <div>
+            <!-- Phase Header -->
+            <div class="flex items-start justify-between gap-2 mb-2">
+              <span class="px-2.5 py-1 rounded-lg text-xs font-mono font-bold border ${accentCls.badge}">
+                ${phase.badge}
+              </span>
+              <span class="font-mono text-xs font-bold text-slate-300">
+                ${doneInPhase}/${totalInPhase} (${phasePercent}%)
+              </span>
+            </div>
+
+            <h3 class="text-base sm:text-lg font-bold text-white mb-1">${phase.title}</h3>
+            <p class="text-xs text-slate-400 mb-3">${phase.description}</p>
+
+            <!-- Phase Progress Bar -->
+            <div class="w-full h-2 bg-slate-900 rounded-full overflow-hidden border border-slate-800 mb-4">
+              <div class="h-full ${accentCls.bar} transition-all duration-500 rounded-full" style="width: ${phasePercent}%"></div>
+            </div>
+
+            <!-- Tasks List -->
+            <div class="space-y-2.5">
+              ${tasksHtml}
+            </div>
+          </div>
+
+          <!-- Inline Add Task Section -->
+          <div class="mt-4 pt-3 border-t border-slate-800/80">
+            <button onclick="toggleAddTaskForm('${phase.id}')" class="w-full py-2 px-3 rounded-xl bg-slate-800/60 hover:bg-slate-800 text-slate-300 hover:text-white text-xs font-medium border border-dashed border-slate-700 hover:border-violet-500/50 transition flex items-center justify-center gap-1.5">
+              <i data-lucide="plus" class="w-3.5 h-3.5 text-violet-400"></i>
+              เพิ่มงานใหม่ในเฟสนี้
+            </button>
+
+            <form id="add-form-${phase.id}" onsubmit="handleAddTask('${phase.id}', event)" class="hidden mt-3 p-3.5 rounded-xl bg-[#131320] border border-violet-500/40 space-y-2.5">
+              <input id="new-title-${phase.id}" type="text" required placeholder="ชื่องาน เช่น ทำระบบเสียงเอฟเฟกต์ตอนสุ่มได้ Mythic..." class="w-full bg-gameCard border border-slate-700 rounded-lg px-3 py-2 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-violet-500" />
+              <div class="grid grid-cols-2 gap-2">
+                <select id="new-cat-${phase.id}" class="bg-gameCard border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-slate-200 focus:outline-none">
+                  <option value="UI & Art">UI & Art</option>
+                  <option value="ระบบสุ่ม & คราฟต์">ระบบสุ่ม & คราฟต์</option>
+                  <option value="ระบบต่อสู้">ระบบต่อสู้</option>
+                  <option value="สมดุล & โปรเกรสชัน">สมดุล & โปรเกรสชัน</option>
+                </select>
+                <select id="new-prio-${phase.id}" class="bg-gameCard border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-slate-200 focus:outline-none">
+                  <option value="สูง">ความสำคัญ: สูง</option>
+                  <option value="กลาง">ความสำคัญ: กลาง</option>
+                </select>
+              </div>
+              <input id="new-note-${phase.id}" type="text" placeholder="รายละเอียดเพิ่มเติม (ไม่บังคับ)" class="w-full bg-gameCard border border-slate-700 rounded-lg px-3 py-1.5 text-xs text-slate-300 placeholder-slate-500 focus:outline-none" />
+              <div class="flex justify-end gap-2 pt-1">
+                <button type="button" onclick="toggleAddTaskForm('${phase.id}')" class="px-3 py-1.5 rounded-lg bg-slate-800 text-slate-300 text-xs">ยกเลิก</button>
+                <button type="submit" class="px-3.5 py-1.5 rounded-lg bg-violet-600 hover:bg-violet-500 text-white text-xs font-semibold">บันทึกงาน</button>
+              </div>
+            </form>
+          </div>
+        `;
+
+        container.appendChild(card);
+      });
+
+      lucide.createIcons();
+    }
+
+    // Reset Modal Handlers
+    function openResetModal() {
+      const modal = document.getElementById('reset-modal');
+      modal.classList.remove('hidden');
+      modal.classList.add('flex');
+    }
+
+    function closeResetModal() {
+      const modal = document.getElementById('reset-modal');
+      modal.classList.add('hidden');
+      modal.classList.remove('flex');
+    }
+
+    function confirmResetProgress() {
+      appState.phases = JSON.parse(JSON.stringify(DEFAULT_PHASES));
+      appState.expandedTasks = {};
+      saveState();
+      renderPhases();
+      updateOverallProgress();
+      closeResetModal();
+      showToast('รีเซ็ตแผนงานกลับสู่ค่าเริ่มต้นแล้ว');
+    }
+
+    // =========================================================================
+    // INTERACTIVE 2-SLOT CRAFT SIMULATOR
+    // =========================================================================
+    function renderCraftSlots() {
+      const slot1Container = document.getElementById('slot1-grid');
+      const slot2Container = document.getElementById('slot2-grid');
+
+      slot1Container.innerHTML = BASE_ELEMENTS.map(el => {
+        const selected = appState.craftSlot1 === el.id;
+        return `
+          <button type="button" onclick="selectCraftElement(1, '${el.id}')" class="p-2 rounded-xl border text-center transition flex flex-col items-center justify-center gap-1 ${selected ? 'bg-violet-600/30 border-violet-400 shadow-glow-violet scale-[1.03]' : 'bg-gameCard hover:bg-gameCardHover border-slate-800'}">
+            <span class="text-lg">${el.icon}</span>
+            <span class="text-[11px] font-semibold ${selected ? 'text-white' : 'text-slate-300'}">${el.id}</span>
+          </button>
+        `;
+      }).join('');
+
+      slot2Container.innerHTML = BASE_ELEMENTS.map(el => {
+        const selected = appState.craftSlot2 === el.id;
+        return `
+          <button type="button" onclick="selectCraftElement(2, '${el.id}')" class="p-2 rounded-xl border text-center transition flex flex-col items-center justify-center gap-1 ${selected ? 'bg-cyan-600/30 border-cyan-400 shadow-glow-cyan scale-[1.03]' : 'bg-gameCard hover:bg-gameCardHover border-slate-800'}">
+            <span class="text-lg">${el.icon}</span>
+            <span class="text-[11px] font-semibold ${selected ? 'text-white' : 'text-slate-300'}">${el.id}</span>
+          </button>
+        `;
+      }).join('');
+
+      document.getElementById('craft-preview-1').textContent = appState.craftSlot1;
+      document.getElementById('craft-preview-2').textContent = appState.craftSlot2;
+    }
+
+    function selectCraftElement(slotNum, elementId) {
+      if (slotNum === 1) appState.craftSlot1 = elementId;
+      else appState.craftSlot2 = elementId;
+      renderCraftSlots();
+      executeCraft(false);
+    }
+
+    function quickCraft(el1, el2) {
+      appState.craftSlot1 = el1;
+      appState.craftSlot2 = el2;
+      renderCraftSlots();
+      executeCraft(true);
+    }
+
+    function findRecipe(el1, el2) {
+      return CRAFT_RECIPES.find(r =>
+        (r.pair[0] === el1 && r.pair[1] === el2) ||
+        (r.pair[0] === el2 && r.pair[1] === el1)
+      );
+    }
+
+    function executeCraft(notify = true) {
+      const el1 = appState.craftSlot1;
+      const el2 = appState.craftSlot2;
+      const resultCard = document.getElementById('craft-result-card');
+
+      if (el1 === el2) {
+        resultCard.innerHTML = `
+          <div class="flex items-center justify-between mb-3">
+            <span class="px-2.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 text-xs font-bold">
+              PURE REFINEMENT (สกัดบริสุทธิ์)
+            </span>
+            <span class="font-mono text-xs text-slate-400">RARE</span>
+          </div>
+          <h3 class="text-lg font-bold text-white mb-1">Pure ${el1} Essence (แก่นธาตุ${el1}บริสุทธิ์)</h3>
+          <p class="text-xs text-slate-400 mb-4">
+            การหลอมรวมธาตุชนิดเดียวกัน 2 ชิ้น จะยกระดับจาก <span class="text-slate-200">Shard</span> เป็น <span class="text-emerald-300">Pure Essence</span> เพื่อใช้เป็นวัตถุดิบอัปดาวกระบวนท่าในหน้า Upgrades
+          </p>
+          <div class="p-3 rounded-xl bg-[#12121e] border border-slate-800 text-xs text-slate-300">
+            💡 <strong>คำแนะนำ:</strong> ลองจับคู่ธาตุที่ต่างกัน (เช่น <span class="text-yellow-300">Light + Fire</span> หรือ <span class="text-purple-300">Dark + Water</span>) เพื่อปลดล็อกธาตุประจำศาสตร์!
+          </div>
+        `;
+        if (notify) showToast(`สกัด Pure ${el1} Essence สำเร็จ!`);
+        return;
+      }
+
+      const recipe = findRecipe(el1, el2);
+      if (recipe) {
+        resultCard.innerHTML = `
+          <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+            <span class="px-2.5 py-1 rounded-lg border text-xs font-bold ${recipe.philBadge}">
+              ${recipe.philosophy}
+            </span>
+            <span class="font-mono text-xs font-bold ${recipe.rarityColor}">
+              ★ ${recipe.rarity}
+            </span>
+          </div>
+
+          <h3 class="text-xl font-bold text-white mb-1">${recipe.result}</h3>
+          <div class="text-xs font-mono text-emerald-400 mb-4">โบนัสสเตตัส: ${recipe.stats}</div>
+
+          <div class="bg-[#12121e] border border-slate-800 rounded-xl p-3.5 space-y-2">
+            <div class="flex items-center justify-between">
+              <span class="text-xs font-bold text-violet-300 flex items-center gap-1.5">
+                <i data-lucide="sword" class="w-3.5 h-3.5"></i> กระบวนท่าประจำศาสตร์:
+              </span>
+              <span class="text-[11px] font-mono text-slate-400">Turn-Based Skill</span>
+            </div>
+            <div class="text-sm font-bold text-white">${recipe.moveName}</div>
+            <p class="text-xs text-slate-300 leading-relaxed">${recipe.moveDesc}</p>
+            <div class="pt-2 border-t border-slate-800/80 text-[11px] text-cyan-300">
+              🎨 เอฟเฟกต์พิกเซล: ${recipe.vfx}
+            </div>
+          </div>
+        `;
+        lucide.createIcons();
+        if (notify) showToast(`หลอมรวมสำเร็จ: ${recipe.result}`);
+      } else {
+        resultCard.innerHTML = `
+          <div class="flex items-center justify-between mb-3">
+            <span class="px-2.5 py-0.5 rounded bg-slate-700/40 text-slate-300 border border-slate-600/40 text-xs font-bold">
+              UNSTABLE FUSION (สูตรรอง)
+            </span>
+            <span class="font-mono text-xs text-sky-400">UNCOMMON / RARE</span>
+          </div>
+          <h3 class="text-lg font-bold text-white mb-1">${el1}-${el2} Resonant Rune (รูนผสานธาตุ)</h3>
+          <p class="text-xs text-slate-400 mb-3">
+            คู่ธาตุนี้สามารถใช้เป็นรูนเสริมพลัง (Sub-Rune) หรือใช้เป็นวัตถุดิบตั้งต้นในการอัปเกรดค่า Mastery ของธาตุหลัก
+          </p>
+          <div class="p-3 rounded-xl bg-[#12121e] border border-slate-800 text-xs text-slate-300">
+            ลองกดเลือกสูตรแนะนำด้านล่างเพื่อดูธาตุระดับ Legendary และ Mythic ของแต่ละศาสตร์
+          </div>
+        `;
+        if (notify) showToast(`หลอมรวม ${el1} + ${el2} สำเร็จ`);
+      }
+    }
+
+    function renderRecipePills() {
+      const container = document.getElementById('recipe-pills');
+      container.innerHTML = CRAFT_RECIPES.map(r => `
+        <button type="button" onclick="quickCraft('${r.pair[0]}', '${r.pair[1]}')" class="text-left p-2.5 rounded-xl bg-[#141422] hover:bg-[#1b1b2e] border border-slate-800 hover:border-violet-500/40 transition flex items-center justify-between gap-2">
+          <div>
+            <div class="text-xs font-bold text-white">${r.result}</div>
+            <div class="text-[11px] text-slate-400 font-mono mt-0.5">${r.pair[0]} + ${r.pair[1]}</div>
+          </div>
+          <span class="px-2 py-0.5 rounded text-[10px] font-semibold border shrink-0 ${r.philBadge}">
+            ${r.philosophy.replace('ศาสตร์ ', '')}
+          </span>
+        </button>
+      `).join('');
+    }
+
+    // =========================================================================
+    // 3-SLOT LOADOUT BUILDER (TAB 3)
+    // =========================================================================
+    const DECK_OPTIONS = [
+      { id: 'yang', name: 'Yang — พลังหยาง (ศาสตร์ Tao)', role: 'Burst & Heal', desc: 'โจมตีเดี่ยวรุนแรงและฟื้นฟู HP ตัวเอง เหมาะสำหรับเปิดเกมหรือยืนชนบอส' },
+      { id: 'yin', name: 'Yin — พลังหยิน (ศาสตร์ Tao)', role: 'Counter & Delay', desc: 'ตั้งท่ารับสวนกลับ (Parry) ลดดาเมจและผลักเทิร์นศัตรูให้ช้าลง' },
+      { id: 'kami', name: 'Kami — แสงเทพเจ้า (ศาสตร์ Onmyodo)', role: 'Speed & Extra Turn', desc: 'ออกท่าก่อนเสมอ และได้เทิร์นแถมฟรีเมื่อสังหารเป้าหมายได้' },
+      { id: 'yokai', name: 'Yokai — เงาอสูร (ศาสตร์ Onmyodo)', role: 'Curse & Summon', desc: 'แปะคำสาปลดเกราะ และอัญเชิญชิกิงามิช่วยตีซ้ำทุกจบเทิร์น' },
+      { id: 'aether', name: 'Aether — แสงสวรรค์ (ศาสตร์ Arcane)', role: 'AoE & Dispel', desc: 'ร่ายเวทหมู่ทั้งสนามพร้อมลบล้างบัฟทั้งหมดบนตัวศัตรู' },
+      { id: 'abyss', name: 'Abyss — ห้วงอเวจี (ศาสตร์ Arcane)', role: 'Detonate & Pierce', desc: 'ดูดสถานะผิดปกติทั้งหมดมาระเบิดเป็นดาเมจทะลุเกราะ' },
+    ];
+
+    function initDeckBuilder() {
+      const defaults = ['yokai', 'aether', 'yang'];
+      [1, 2, 3].forEach((slotIdx, idx) => {
+        const select = document.getElementById(`deck-slot-${slotIdx}`);
+        select.innerHTML = DECK_OPTIONS.map(opt =>
+          `<option value="${opt.id}" ${opt.id === defaults[idx] ? 'selected' : ''}>${opt.name}</option>`
+        ).join('');
+      });
+      updateDeckSynergy();
+    }
+
+    function updateDeckSynergy() {
+      const selectedIds = [1, 2, 3].map(i => document.getElementById(`deck-slot-${i}`).value);
+      const selectedItems = selectedIds.map(id => DECK_OPTIONS.find(o => o.id === id));
+
+      selectedItems.forEach((item, idx) => {
+        document.getElementById(`deck-desc-${idx + 1}`).innerHTML = `
+          <span class="inline-block px-2 py-0.5 rounded bg-slate-800 text-slate-300 font-mono text-[10px] mb-1">${item.role}</span>
+          <p>${item.desc}</p>
+        `;
+      });
+
+      // Analyze Synergy
+      const uniqueCount = new Set(selectedIds).size;
+      const hasDebuff = selectedIds.includes('yokai') || selectedIds.includes('yin');
+      const hasDetonateOrBurst = selectedIds.includes('abyss') || selectedIds.includes('yang') || selectedIds.includes('kami');
+      const hasAoE = selectedIds.includes('aether') || selectedIds.includes('abyss');
+
+      let synergyTitle = 'คอมโบผสาน 3 ศาสตร์ (Tri-Philosophy Chain)';
+      let synergyDetail = `เปิดเทิร์นด้วย <strong>${selectedItems[0].name.split('—')[0]}</strong> เพื่อสร้างความได้เปรียบ ต่อด้วย <strong>${selectedItems[1].name.split('—')[0]}</strong> ทำลายเกราะศัตรู และปิดฉากด้วยท่าไม้ตายพิกเซลจาก <strong>${selectedItems[2].name.split('—')[0]}</strong>`;
+
+      if (uniqueCount < 3) {
+        synergyTitle = 'คำเตือน: มีกระบวนท่าซ้ำกันในเด็ค';
+        synergyDetail = 'แนะนำให้เลือกธาตุจาก 3 ศาสตร์ที่แตกต่างกัน เพื่อให้ใช้ระบบ Chain Follow-up ตีประสานได้ครบทุกธาตุ';
+      } else if (selectedIds.includes('yokai') && selectedIds.includes('abyss')) {
+        synergyTitle = 'คอมโบแนะนำระดับ S: คำสาปอสูรระเบิดมิติ (Curse Detonation)';
+        synergyDetail = 'ใช้ <strong>Yokai (Onmyodo)</strong> แปะคำสาปและเรียกอสูรสะสมดีบัฟ จากนั้นสลับเป็น <strong>Abyss (Arcane)</strong> เพื่อดูดคำสาปทั้งหมดมาระเบิดเป็นดาเมจทะลุเกราะในเทิร์นเดียว!';
+      } else if (hasDebuff && hasDetonateOrBurst && hasAoE) {
+        synergyTitle = 'เด็คสมดุลสมบูรณ์แบบ (All-Rounder Turn-Based Deck)';
+        synergyDetail = `มีครบทั้งตัวคุมจังหวะ/ดีบัฟ, ตัวเคลียร์มอนสเตอร์หมู่ (AoE) และตัวปิดบอสเดี่ยว สามารถรับมือได้ทั้งดันเจี้ยนทั่วไปและบอสระดับสูง`;
+      }
+
+      document.getElementById('synergy-output').innerHTML = `
+        <div class="flex items-start gap-3">
+          <div class="p-2 rounded-xl bg-violet-500/20 border border-violet-500/40 text-violet-300 shrink-0 mt-0.5">
+            <i data-lucide="zap" class="w-5 h-5"></i>
+          </div>
+          <div>
+            <h4 class="text-sm font-bold text-white mb-1">${synergyTitle}</h4>
+            <p class="text-xs text-slate-300 leading-relaxed">${synergyDetail}</p>
+          </div>
+        </div>
+      `;
+      lucide.createIcons();
+    }
+
+    // =========================================================================
+    // INITIALIZE APP
+    // =========================================================================
+    window.addEventListener('DOMContentLoaded', () => {
+      loadState();
+      renderPhases();
+      updateOverallProgress();
+      renderCraftSlots();
+      executeCraft(false);
+      renderRecipePills();
+      initDeckBuilder();
+      lucide.createIcons();
+    });
+  </script>
+</body>
+</html>
